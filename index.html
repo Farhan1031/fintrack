@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Masuk | FinTrack</title>
+  <meta name="description" content="Masuk ke FinTrack, aplikasi manajemen keuangan pribadi.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Poppins:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Poppins:wght@500;600;700&display=swap"></noscript>
+  <link rel="stylesheet" href="assets/css/style.css">
+  <link rel="stylesheet" href="assets/css/components.css">
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true">
+    <span class="backdrop__blob backdrop__blob--violet"></span>
+    <span class="backdrop__blob backdrop__blob--teal"></span>
+  </div>
+
+  <main class="login">
+    <section class="login__card glass" aria-labelledby="loginTitle">
+      <div class="login__brand">
+        <span class="brand__logo" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/></svg>
+        </span>
+        <h1 class="brand__name" id="loginTitle" style="font-size:1.75rem">FinTrack</h1>
+        <p class="login__tagline">Kelola pemasukan, pengeluaran, dan anggaran Anda</p>
+      </div>
+
+      <form id="loginForm" novalidate>
+        <p class="form-alert" id="loginAlert" role="alert" hidden></p>
+        <div class="field">
+          <label class="field__label" for="loginEmail">Alamat email</label>
+          <input class="input" id="loginEmail" type="email" autocomplete="email" placeholder="nama@email.com" aria-describedby="errEmail">
+          <p class="field__error" id="errEmail" role="alert"></p>
+        </div>
+        <div class="field">
+          <label class="field__label" for="loginPassword">Kata sandi</label>
+          <input class="input" id="loginPassword" type="password" autocomplete="current-password" placeholder="Kata sandi Anda" aria-describedby="errPassword">
+          <p class="field__error" id="errPassword" role="alert"></p>
+        </div>
+        <button class="btn btn--primary btn--block" id="loginSubmit" type="submit">Masuk</button>
+      </form>
+      <p class="login__hint">Belum punya akun? <a class="link" href="pages/registrasi.html">Daftar sekarang</a></p>
+    </section>
+  </main>
+
+  <script src="assets/js/login.js"></script>
+</body>
+</html>

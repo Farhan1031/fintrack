@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Daftar | FinTrack</title>
+  <meta name="description" content="Buat akun FinTrack, aplikasi manajemen keuangan pribadi.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Poppins:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Poppins:wght@500;600;700&display=swap"></noscript>
+  <link rel="stylesheet" href="../assets/css/style.css">
+  <link rel="stylesheet" href="../assets/css/components.css">
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true">
+    <span class="backdrop__blob backdrop__blob--violet"></span>
+    <span class="backdrop__blob backdrop__blob--teal"></span>
+  </div>
+
+  <main class="login">
+    <section class="login__card glass" aria-labelledby="registerTitle">
+      <div class="login__brand">
+        <span class="brand__logo" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/></svg>
+        </span>
+        <h1 class="brand__name" id="registerTitle" style="font-size:1.75rem">Buat akun</h1>
+        <p class="login__tagline">Mulai catat keuangan Anda di FinTrack</p>
+      </div>
+
+      <form id="registerForm" novalidate>
+        <p class="form-alert" id="registerAlert" role="alert" hidden></p>
+        <div class="field">
+          <label class="field__label" for="regName">Nama lengkap</label>
+          <input class="input" id="regName" type="text" autocomplete="name" maxlength="100" placeholder="Nama Anda" aria-describedby="errName">
+          <p class="field__error" id="errName" role="alert"></p>
+        </div>
+        <div class="field">
+          <label class="field__label" for="regEmail">Alamat email</label>
+          <input class="input" id="regEmail" type="email" autocomplete="email" maxlength="150" placeholder="nama@email.com" aria-describedby="errRegEmail">
+          <p class="field__error" id="errRegEmail" role="alert"></p>
+        </div>
+        <div class="field">
+          <label class="field__label" for="regPassword">Kata sandi</label>
+          <input class="input" id="regPassword" type="password" autocomplete="new-password" maxlength="128" placeholder="Minimal 8 karakter, huruf dan angka" aria-describedby="errRegPassword">
+          <p class="field__error" id="errRegPassword" role="alert"></p>
+        </div>
+        <div class="field">
+          <label class="field__label" for="regConfirm">Ulangi kata sandi</label>
+          <input class="input" id="regConfirm" type="password" autocomplete="new-password" maxlength="128" placeholder="Ketik ulang kata sandi" aria-describedby="errRegConfirm">
+          <p class="field__error" id="errRegConfirm" role="alert"></p>
+        </div>
+        <div class="field">
+          <label class="field__label" for="regInvite">Kode undangan (opsional)</label>
+          <input class="input invite-input" id="regInvite" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="Contoh: K7M2-QX9P" aria-describedby="regInviteHint errRegInvite">
+          <p class="field__hint" id="regInviteHint">Isi bila Anda diminta mengamati keuangan seseorang. Kosongkan bila hanya ingin mencatat keuangan sendiri.</p>
+          <p class="field__error" id="errRegInvite" role="alert"></p>
+        </div>
+        <button class="btn btn--primary btn--block" id="registerSubmit" type="submit">Daftar</button>
+      </form>
+      <p class="login__hint">Sudah punya akun? <a class="link" href="../index.html">Masuk</a></p>
+    </section>
+  </main>
+
+  <script src="../assets/js/registrasi.js"></script>
+</body>
+</html>

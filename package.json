@@ -1,0 +1,17 @@
+{
+  "name": "fintrack",
+  "version": "1.0.0",
+  "description": "FinTrack - aplikasi manajemen keuangan pribadi (Glassmorphism) dengan backend Node.js dan SQL Server",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node tests/run.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "mssql": "^11.0.1"
+  }
+}

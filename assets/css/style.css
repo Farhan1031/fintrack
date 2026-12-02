@@ -1,0 +1,832 @@
+/* ==========================================================
+   FinTrack - Style dasar admin panel (Glassmorphism)
+   Isi: 1 Token  2 Reset  3 Latar  4 Layout  5 Sidebar
+        6 Header  7 Konten  8 Footer  9 Bottom nav  10 Responsif
+   ========================================================== */
+
+/* ---------- 1. Design token (sama dengan design system Figma) ---------- */
+:root {
+  --color-indigo: #4f46e5;
+  --color-teal: #0d9488;
+  --color-violet: #7c3aed;
+  --color-income: #22c55e;
+  --color-expense: #f87171;
+  --color-warning: #f59e0b;
+
+  --text-main: #ffffff;
+  --text-soft: rgba(255, 255, 255, 0.72);
+
+  --glass-bg: rgba(255, 255, 255, 0.14);
+  --glass-bg-strong: rgba(255, 255, 255, 0.24);
+  --glass-border: rgba(255, 255, 255, 0.3);
+  /* Panel kaca: kilau di sudut kiri atas yang memudar ke bawah kanan */
+  --glass-fill: linear-gradient(135deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.1) 45%, rgba(255, 255, 255, 0.05) 100%);
+  --glass-blur: blur(22px) saturate(170%);
+  /* Bayangan luar + garis cahaya tipis di tepi atas (pantulan kaca) */
+  --glass-shadow: 0 12px 40px rgba(17, 12, 74, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+
+  --radius-lg: 16px;
+  --radius-md: 12px;
+  --radius-sm: 8px;
+
+  --font-heading: "Poppins", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --sidebar-width: 272px;
+  --bottom-nav-height: 68px;
+  --focus-ring: 0 0 0 3px rgba(255, 255, 255, 0.85);
+}
+
+/* ---------- 2. Reset dan dasar ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  font-family: var(--font-body);
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--text-main);
+  background-color: #2563eb;
+}
+
+h1, h2, h3, p, ul, ol {
+  margin: 0;
+}
+
+ul, ol {
+  padding: 0;
+  list-style: none;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: absolute;
+  left: var(--space-4);
+  top: -80px;
+  z-index: 100;
+  padding: var(--space-2) var(--space-4);
+  background: #ffffff;
+  color: #1e1b4b;
+  border-radius: var(--radius-sm);
+}
+
+.skip-link:focus {
+  top: var(--space-4);
+}
+
+.icon-sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.icon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- 3. Latar dan efek kaca ---------- */
+/* Kaca baru terasa bila ada warna yang beragam di belakangnya: latar gelap yang kaya
+   ditambah empat bola warna yang melayang pelan di dalam layar. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(140deg, #1e1b4b 0%, #3730a3 30%, #1d4ed8 62%, #0f766e 100%);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.backdrop__blob,
+.backdrop::before,
+.backdrop::after {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(60px);
+  opacity: 0.75;
+  animation: blob-float 22s ease-in-out infinite alternate;
+}
+
+.backdrop::before,
+.backdrop::after {
+  content: "";
+}
+
+.backdrop__blob--violet {
+  width: 46vmax;
+  height: 46vmax;
+  top: -12vmax;
+  left: -8vmax;
+  background: radial-gradient(circle at 40% 40%, #a855f7, #7c3aed 60%, transparent 72%);
+}
+
+.backdrop__blob--teal {
+  width: 44vmax;
+  height: 44vmax;
+  right: -10vmax;
+  bottom: -14vmax;
+  background: radial-gradient(circle at 50% 50%, #2dd4bf, #0d9488 60%, transparent 72%);
+  animation-duration: 26s;
+  animation-direction: alternate-reverse;
+}
+
+/* Bola merah muda di kanan atas */
+.backdrop::before {
+  width: 30vmax;
+  height: 30vmax;
+  top: 6vh;
+  right: 14vw;
+  background: radial-gradient(circle, #ec4899, #db2777 55%, transparent 72%);
+  opacity: 0.55;
+  animation-duration: 18s;
+}
+
+/* Bola biru muda di kiri bawah */
+.backdrop::after {
+  width: 28vmax;
+  height: 28vmax;
+  bottom: 4vh;
+  left: 22vw;
+  background: radial-gradient(circle, #38bdf8, #0284c7 55%, transparent 72%);
+  opacity: 0.6;
+  animation-duration: 30s;
+  animation-direction: alternate-reverse;
+}
+
+@keyframes blob-float {
+  0% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(4vw, 3vh) scale(1.08);
+  }
+  100% {
+    transform: translate(-3vw, 5vh) scale(0.95);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop__blob,
+  .backdrop::before,
+  .backdrop::after {
+    animation: none;
+  }
+}
+
+.glass {
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--glass-shadow);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass,
+  .sidebar {
+    background: rgba(49, 46, 129, 0.82);
+  }
+}
+
+/* ---------- 4. Kerangka layout ---------- */
+.app {
+  display: grid;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-4);
+}
+
+/* ---------- 5. Sidebar ---------- */
+.sidebar {
+  position: sticky;
+  top: var(--space-4);
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  height: calc(100vh - 2 * var(--space-4));
+  height: calc(100dvh - 2 * var(--space-4));
+  margin: var(--space-4) 0 var(--space-4) var(--space-4);
+  padding: var(--space-5) var(--space-4);
+  overflow-y: auto;
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--glass-shadow);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+}
+
+.brand__logo {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  background: var(--color-violet);
+  border-radius: var(--radius-md);
+  box-shadow: 0 4px 14px rgba(124, 58, 237, 0.5);
+}
+
+.brand__text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.brand__name {
+  font-family: var(--font-heading);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.brand__tagline {
+  font-size: 0.8125rem;
+  color: var(--text-soft);
+}
+
+.menu {
+  flex: 1;
+}
+
+.menu__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.menu__link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 10px var(--space-3);
+  color: var(--text-soft);
+  font-weight: 500;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  list-style: none;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.menu__link::-webkit-details-marker {
+  display: none;
+}
+
+.menu__link:hover {
+  color: var(--text-main);
+  background: var(--glass-bg);
+}
+
+.menu__group > summary[aria-current="true"] {
+  color: var(--text-main);
+}
+
+.menu__link[aria-current="page"] {
+  color: var(--text-main);
+  background: var(--color-violet);
+  box-shadow: 0 4px 14px rgba(124, 58, 237, 0.45);
+}
+
+.menu__caret {
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+  transition: transform 0.2s;
+}
+
+.menu__group[open] > .menu__link .menu__caret {
+  transform: rotate(180deg);
+}
+
+.menu__group[open] > .menu__link {
+  color: var(--text-main);
+}
+
+.menu__sub {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: var(--space-1) 0 var(--space-2) 22px;
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--glass-border);
+}
+
+.menu__sublink {
+  display: block;
+  padding: 7px var(--space-3);
+  font-size: 0.9375rem;
+  color: var(--text-soft);
+  border-radius: var(--radius-sm);
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.menu__sublink:hover {
+  color: var(--text-main);
+  background: var(--glass-bg);
+}
+
+.menu__sublink[aria-current="page"] {
+  color: var(--text-main);
+  background: var(--glass-bg-strong);
+  font-weight: 500;
+}
+
+.sidebar__user {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+}
+
+.sidebar__user-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.sidebar__user-name {
+  font-weight: 500;
+  font-size: 0.9375rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar__user-role {
+  font-size: 0.8125rem;
+  color: var(--text-soft);
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  font-family: var(--font-heading);
+  font-size: 0.875rem;
+  font-weight: 600;
+  background: var(--color-violet);
+  border: 1px solid var(--glass-border);
+  border-radius: 50%;
+}
+
+.scrim {
+  display: none;
+}
+
+/* ---------- 6. Header ---------- */
+.header {
+  position: sticky;
+  top: var(--space-4);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.icon-btn.header__toggle {
+  display: none;
+}
+
+.search {
+  position: relative;
+  flex: 1;
+  max-width: 440px;
+}
+
+.search__icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-soft);
+  pointer-events: none;
+}
+
+.search__input {
+  width: 100%;
+  height: 42px;
+  padding: 0 var(--space-4) 0 44px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+}
+
+.search__input::placeholder {
+  color: var(--text-soft);
+}
+
+.header__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+
+.icon-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  transition: background-color 0.2s;
+}
+
+.icon-btn:hover {
+  background: var(--glass-bg-strong);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: 42px;
+  padding: 0 var(--space-4);
+  font-weight: 500;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  transition: filter 0.2s;
+}
+
+.btn--primary {
+  background: var(--color-violet);
+  box-shadow: 0 4px 14px rgba(124, 58, 237, 0.45);
+}
+
+.btn--primary:hover {
+  filter: brightness(1.1);
+}
+
+/* ---------- 7. Area konten ---------- */
+.content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: var(--space-5);
+  min-width: 0;
+  padding: var(--space-2) var(--space-1);
+}
+
+.breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: 0.875rem;
+  color: var(--text-soft);
+}
+
+.breadcrumb li + li::before {
+  content: "/";
+  margin-right: var(--space-2);
+}
+
+.breadcrumb a:hover {
+  color: var(--text-main);
+}
+
+.breadcrumb [aria-current="page"] {
+  color: var(--text-main);
+}
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+}
+
+.page-title {
+  font-family: var(--font-heading);
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.page-desc {
+  max-width: 62ch;
+  margin-top: var(--space-1);
+  color: var(--text-soft);
+}
+
+.grid {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.grid--stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.grid--split {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+
+.card {
+  padding: var(--space-5);
+}
+
+.card--tall {
+  min-height: 240px;
+}
+
+.card__title {
+  font-family: var(--font-heading);
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--text-soft);
+}
+
+.card__value {
+  margin-top: var(--space-2);
+  font-family: var(--font-heading);
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.card__value--income {
+  color: #86efac;
+}
+
+.card__value--expense {
+  color: #fca5a5;
+}
+
+.card__note {
+  margin-top: var(--space-2);
+  color: var(--text-soft);
+}
+
+/* ---------- 8. Footer ---------- */
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  padding: var(--space-3) var(--space-5);
+  font-size: 0.875rem;
+  color: var(--text-soft);
+}
+
+.footer__mode:empty {
+  display: none;
+}
+
+/* ---------- 9. Bottom nav (mobile) ---------- */
+.bottom-nav {
+  display: none;
+}
+
+/* ---------- 10. Responsif ---------- */
+
+/* Tablet dan di bawahnya: sidebar menjadi drawer */
+@media (max-width: 1023px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 60;
+    align-self: stretch;
+    width: min(var(--sidebar-width), 86vw);
+    height: auto;
+    margin: var(--space-3);
+    background: linear-gradient(160deg, rgba(99, 91, 210, 0.7) 0%, rgba(55, 48, 163, 0.78) 50%, rgba(30, 27, 75, 0.82) 100%);
+    transform: translateX(calc(-100% - var(--space-4)));
+    visibility: hidden;
+    transition: transform 0.28s ease, visibility 0s linear 0.28s;
+  }
+
+  .sidebar-open .sidebar {
+    transform: translateX(0);
+    visibility: visible;
+    transition: transform 0.28s ease;
+  }
+
+  .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: block;
+    background: rgba(15, 23, 42, 0.5);
+    border: 0;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.28s;
+  }
+
+  .sidebar-open .scrim {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .sidebar-open {
+    overflow: hidden;
+  }
+
+  .icon-btn.header__toggle {
+    display: grid;
+  }
+
+  .grid--stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .grid--split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Mobile: bottom bar menggantikan tombol aksi di header */
+@media (max-width: 767px) {
+  .main {
+    padding: var(--space-3) var(--space-3) calc(var(--bottom-nav-height) + var(--space-5));
+    gap: var(--space-3);
+  }
+
+  .header {
+    top: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .header__cta {
+    display: none;
+  }
+
+  .header__avatar {
+    display: none;
+  }
+
+  .page-title {
+    font-size: 1.5rem;
+  }
+
+  .grid--stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .footer {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .bottom-nav {
+    position: fixed;
+    left: var(--space-3);
+    right: var(--space-3);
+    bottom: var(--space-3);
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    height: var(--bottom-nav-height);
+    padding: var(--space-1);
+    background: linear-gradient(135deg, rgba(99, 91, 210, 0.55), rgba(55, 48, 163, 0.62));
+  }
+
+  .bottom-nav__link {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 0;
+    font-size: 0.75rem;
+    color: var(--text-soft);
+    background: none;
+    border: 0;
+    border-radius: var(--radius-md);
+  }
+
+  .bottom-nav__link[aria-current="page"] {
+    color: var(--text-main);
+    background: var(--color-violet);
+  }
+}
+
+/* Hormati preferensi kurangi gerakan */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Cetak: sembunyikan elemen navigasi (dipakai halaman laporan) */
+@media print {
+  .backdrop,
+  .sidebar,
+  .scrim,
+  .header,
+  .bottom-nav {
+    display: none !important;
+  }
+
+  :root {
+    --text-main: #000000;
+    --text-soft: #444444;
+  }
+
+  body {
+    background: #ffffff;
+    color: #000000;
+  }
+
+  .app {
+    display: block;
+  }
+
+  .glass {
+    background: none;
+    box-shadow: none;
+    border-color: #cccccc;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

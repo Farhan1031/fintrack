@@ -1,0 +1,15 @@
+# Paket npm (dipasang ulang dengan: npm install)
+node_modules/
+
+# Kata sandi database; yang di-commit hanya .env.example
+.env
+
+# Pengaturan lokal editor/alat
+.claude/settings.local.json
+.vscode/
+*.log
+
+# File sistem
+Thumbs.db
+Desktop.ini
+.DS_Store
