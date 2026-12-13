@@ -117,7 +117,7 @@
       return;
     }
     if (store.mode() === "api") {
-      el.textContent = "Sumber data: SQL Server";
+      el.textContent = "Sumber data: database MySQL";
     } else if (store.dbError()) {
       el.textContent = "Database tidak terhubung, memakai data demo lokal.";
     } else {

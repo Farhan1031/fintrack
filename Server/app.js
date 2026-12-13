@@ -656,7 +656,9 @@ function checkSameOrigin(req) {
   } catch (error) {
     /* origin rusak: tolak di bawah */
   }
-  if (host !== req.headers.host) {
+  /* Di hosting, server berada di belakang proxy yang mengirim host asli lewat X-Forwarded-Host */
+  const forwarded = String(req.headers["x-forwarded-host"] || "").split(",")[0].trim();
+  if (host !== req.headers.host && host !== forwarded) {
     throw new HttpError(403, "Permintaan dari situs lain tidak diizinkan.");
   }
 }

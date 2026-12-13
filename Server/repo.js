@@ -1,10 +1,12 @@
 "use strict";
 
-/* Akses database SQL Server. Semua query memakai parameter (bukan string
-   yang digabung) agar aman dari SQL injection. */
-const sql = require("mssql");
+/* Akses database MySQL / MariaDB. Semua query memakai parameter (:nama),
+   bukan string yang digabung, agar aman dari SQL injection.
+   Semua waktu disimpan dan dihitung dalam UTC (lihat SET time_zone di createRepo). */
+const mysql = require("mysql2/promise");
 
 const DEFAULT_WALLET_NAME = "Dompet tunai";
+const ISO_UTC = "'%Y-%m-%dT%H:%i:%sZ'";
 
 function mapUser(row) {
   return {
@@ -16,25 +18,53 @@ function mapUser(row) {
   };
 }
 
-function createRepo(config) {
-  let poolPromise = null;
+/* Parameter undefined ditolak mysql2, jadi diganti null */
+function clean(params) {
+  const out = {};
+  Object.keys(params || {}).forEach((name) => {
+    out[name] = params[name] === undefined ? null : params[name];
+  });
+  return out;
+}
 
-  function getPool() {
-    if (!poolPromise) {
-      poolPromise = new sql.ConnectionPool(config).connect().catch((error) => {
-        poolPromise = null; /* coba sambung ulang pada permintaan berikutnya */
-        throw error;
-      });
-    }
-    return poolPromise;
+function isDuplicate(error) {
+  return error && error.code === "ER_DUP_ENTRY";
+}
+
+function createRepo(config) {
+  const pool = mysql.createPool(Object.assign({
+    waitForConnections: true,
+    connectionLimit: 5,
+    namedPlaceholders: true,
+    dateStrings: true,
+    charset: "utf8mb4"
+  }, config));
+
+  /* Setiap koneksi baru memakai UTC, sehingga NOW() dan DEFAULT CURRENT_TIMESTAMP juga UTC */
+  pool.pool.on("connection", (connection) => {
+    connection.query("SET time_zone = '+00:00'");
+  });
+
+  /* Hasil query: SELECT -> array baris; INSERT/UPDATE/DELETE -> { insertId, affectedRows } */
+  async function exec(text, params, connection) {
+    const [result] = await (connection || pool).query(text, clean(params));
+    return result;
   }
 
-  async function exec(text, params) {
-    const request = (await getPool()).request();
-    Object.keys(params || {}).forEach((name) => {
-      request.input(name, params[name][0], params[name][1]);
-    });
-    return request.query(text);
+  /* Jalankan fn(query) dalam satu transaksi database: berhasil semua atau batal semua */
+  async function inTransaction(fn) {
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const value = await fn((text, params) => exec(text, params, connection));
+      await connection.commit();
+      return value;
+    } catch (error) {
+      await connection.rollback().catch(() => {});
+      throw error;
+    } finally {
+      connection.release();
+    }
   }
 
   /* ---------- Akun dan sesi ---------- */
@@ -43,45 +73,42 @@ function createRepo(config) {
       await exec("SELECT 1 AS ok");
     },
 
+    async close() {
+      await pool.end();
+    },
+
     async findUserByEmail(email) {
-      const r = await exec(
-        "SELECT id, name, email, role, is_active, password_hash FROM dbo.users WHERE email = @email",
-        { email: [sql.NVarChar(150), email] }
+      const rows = await exec(
+        "SELECT id, name, email, role, is_active, password_hash FROM users WHERE email = :email",
+        { email: email }
       );
-      const row = r.recordset[0];
+      const row = rows[0];
       return row ? Object.assign(mapUser(row), { passwordHash: row.password_hash }) : null;
     },
 
     /* Akun baru beserta kategori bawaan dan satu dompet awal,
        dalam satu transaksi database: berhasil semua atau batal semua. */
     async createUser(user) {
-      const transaction = new sql.Transaction(await getPool());
-      await transaction.begin();
       try {
-        const insert = new sql.Request(transaction);
-        insert.input("name", sql.NVarChar(100), user.name);
-        insert.input("email", sql.NVarChar(150), user.email);
-        insert.input("hash", sql.NVarChar(255), user.passwordHash);
-        const r = await insert.query(
-          "INSERT INTO dbo.users (name, email, password_hash, role) OUTPUT INSERTED.id " +
-          "VALUES (@name, @email, @hash, 'member')"
-        );
-        const userId = r.recordset[0].id;
-
-        const setup = new sql.Request(transaction);
-        setup.input("userId", sql.Int, userId);
-        setup.input("wallet", sql.NVarChar(30), DEFAULT_WALLET_NAME);
-        await setup.query(
-          "INSERT INTO dbo.categories (user_id, name, type, color, is_locked) " +
-          "SELECT @userId, name, type, color, is_locked FROM dbo.default_categories ORDER BY id; " +
-          "INSERT INTO dbo.wallets (user_id, name, opening_balance) VALUES (@userId, @wallet, 0);"
-        );
-
-        await transaction.commit();
-        return userId;
+        return await inTransaction(async (query) => {
+          const r = await query(
+            "INSERT INTO users (name, email, password_hash, role) VALUES (:name, :email, :hash, 'member')",
+            { name: user.name, email: user.email, hash: user.passwordHash }
+          );
+          const userId = r.insertId;
+          await query(
+            "INSERT INTO categories (user_id, name, type, color, is_locked) " +
+            "SELECT :userId, name, type, color, is_locked FROM default_categories ORDER BY id",
+            { userId: userId }
+          );
+          await query(
+            "INSERT INTO wallets (user_id, name, opening_balance) VALUES (:userId, :wallet, 0)",
+            { userId: userId, wallet: DEFAULT_WALLET_NAME }
+          );
+          return userId;
+        });
       } catch (error) {
-        await transaction.rollback().catch(() => {});
-        if (error.number === 2627 || error.number === 2601) {
+        if (isDuplicate(error)) {
           const duplicate = new Error("Email sudah terdaftar.");
           duplicate.code = "DUPLICATE_EMAIL";
           throw duplicate;
@@ -90,54 +117,44 @@ function createRepo(config) {
       }
     },
 
-    /* Semua waktu kedaluwarsa dihitung di SQL Server dalam UTC */
     async createSession(tokenHash, userId, days) {
+      await exec("DELETE FROM sessions WHERE expires_at < UTC_TIMESTAMP()");
       await exec(
-        "DELETE FROM dbo.sessions WHERE expires_at < SYSUTCDATETIME(); " +
-        "INSERT INTO dbo.sessions (token_hash, user_id, expires_at) " +
-        "VALUES (@token, @userId, DATEADD(DAY, @days, SYSUTCDATETIME()))",
-        {
-          token: [sql.Char(64), tokenHash],
-          userId: [sql.Int, userId],
-          days: [sql.Int, days]
-        }
+        "INSERT INTO sessions (token_hash, user_id, expires_at) " +
+        "VALUES (:token, :userId, UTC_TIMESTAMP() + INTERVAL :days DAY)",
+        { token: tokenHash, userId: userId, days: days }
       );
     },
 
     /* Pemilik sesi yang masih berlaku dan akunnya aktif, atau null */
     async findSessionUser(tokenHash) {
-      const r = await exec(
-        "SELECT u.id, u.name, u.email, u.role, u.is_active FROM dbo.sessions s " +
-        "JOIN dbo.users u ON u.id = s.user_id " +
-        "WHERE s.token_hash = @token AND s.expires_at > SYSUTCDATETIME() AND u.is_active = 1",
-        { token: [sql.Char(64), tokenHash] }
+      const rows = await exec(
+        "SELECT u.id, u.name, u.email, u.role, u.is_active FROM sessions s " +
+        "JOIN users u ON u.id = s.user_id " +
+        "WHERE s.token_hash = :token AND s.expires_at > UTC_TIMESTAMP() AND u.is_active = 1",
+        { token: tokenHash }
       );
-      return r.recordset[0] ? mapUser(r.recordset[0]) : null;
+      return rows[0] ? mapUser(rows[0]) : null;
     },
 
     async findPasswordHash(userId) {
-      const r = await exec("SELECT password_hash FROM dbo.users WHERE id = @id", { id: [sql.Int, userId] });
-      return r.recordset[0] ? r.recordset[0].password_hash : null;
+      const rows = await exec("SELECT password_hash FROM users WHERE id = :id", { id: userId });
+      return rows[0] ? rows[0].password_hash : null;
     },
 
     /* Pengguna mengganti kata sandinya sendiri: sesi di perangkat lain diakhiri,
        sesi yang sedang dipakai (keepTokenHash) tetap berlaku. */
     async changeOwnPassword(userId, passwordHash, keepTokenHash) {
-      await exec(
-        "UPDATE dbo.users SET password_hash = @hash WHERE id = @id; " +
-        "DELETE FROM dbo.sessions WHERE user_id = @id AND token_hash <> @keep;",
-        {
-          id: [sql.Int, userId],
-          hash: [sql.NVarChar(255), passwordHash],
-          keep: [sql.Char(64), keepTokenHash]
-        }
-      );
+      await inTransaction(async (query) => {
+        await query("UPDATE users SET password_hash = :hash WHERE id = :id", { id: userId, hash: passwordHash });
+        await query("DELETE FROM sessions WHERE user_id = :id AND token_hash <> :keep", {
+          id: userId, keep: keepTokenHash
+        });
+      });
     },
 
     async deleteSession(tokenHash) {
-      await exec("DELETE FROM dbo.sessions WHERE token_hash = @token", {
-        token: [sql.Char(64), tokenHash]
-      });
+      await exec("DELETE FROM sessions WHERE token_hash = :token", { token: tokenHash });
     },
 
     /* ---------- Pengamat dan kode undangan ---------- */
@@ -145,63 +162,76 @@ function createRepo(config) {
     /* Kode undangan aktif milik Pengguna, orang yang mengamatinya,
        dan orang yang ia amati. Waktu dikirim sebagai teks ISO UTC. */
     async getSharing(userId) {
-      const r = await exec(
-        "SELECT TOP 1 code, CONVERT(varchar(19), expires_at, 126) + 'Z' AS expires_at FROM dbo.invitations " +
-        "WHERE owner_id = @userId AND used_by IS NULL AND expires_at > SYSUTCDATETIME() ORDER BY id DESC; " +
-        "SELECT u.id, u.name, u.email, CONVERT(varchar(19), o.created_at, 126) + 'Z' AS since " +
-        "FROM dbo.observers o JOIN dbo.users u ON u.id = o.observer_id " +
-        "WHERE o.owner_id = @userId ORDER BY u.name; " +
-        "SELECT u.id, u.name, u.email, CONVERT(varchar(19), o.created_at, 126) + 'Z' AS since " +
-        "FROM dbo.observers o JOIN dbo.users u ON u.id = o.owner_id " +
-        "WHERE o.observer_id = @userId AND u.is_active = 1 ORDER BY u.name;",
-        { userId: [sql.Int, userId] }
+      const params = { userId: userId };
+      const invites = await exec(
+        "SELECT code, DATE_FORMAT(expires_at, " + ISO_UTC + ") AS expires_at FROM invitations " +
+        "WHERE owner_id = :userId AND used_by IS NULL AND expires_at > UTC_TIMESTAMP() ORDER BY id DESC LIMIT 1",
+        params
+      );
+      const observers = await exec(
+        "SELECT u.id, u.name, u.email, DATE_FORMAT(o.created_at, " + ISO_UTC + ") AS since " +
+        "FROM observers o JOIN users u ON u.id = o.observer_id " +
+        "WHERE o.owner_id = :userId ORDER BY u.name",
+        params
+      );
+      const observing = await exec(
+        "SELECT u.id, u.name, u.email, DATE_FORMAT(o.created_at, " + ISO_UTC + ") AS since " +
+        "FROM observers o JOIN users u ON u.id = o.owner_id " +
+        "WHERE o.observer_id = :userId AND u.is_active = 1 ORDER BY u.name",
+        params
       );
       const person = (row) => ({ id: row.id, name: row.name, email: row.email, since: row.since });
-      const invite = r.recordsets[0][0];
+      const invite = invites[0];
       return {
         invitation: invite ? { code: invite.code, expiresAt: invite.expires_at } : null,
-        observers: r.recordsets[1].map(person),
-        observing: r.recordsets[2].map(person)
+        observers: observers.map(person),
+        observing: observing.map(person)
       };
     },
 
     /* Kode baru menggantikan kode lama yang belum terpakai. */
     async createInvitation(ownerId, code, hours) {
-      const r = await exec(
-        "DELETE FROM dbo.invitations WHERE owner_id = @ownerId AND used_by IS NULL; " +
-        "INSERT INTO dbo.invitations (owner_id, code, expires_at) " +
-        "OUTPUT INSERTED.code, CONVERT(varchar(19), INSERTED.expires_at, 126) + 'Z' AS expires_at " +
-        "VALUES (@ownerId, @code, DATEADD(HOUR, @hours, SYSUTCDATETIME()))",
-        { ownerId: [sql.Int, ownerId], code: [sql.Char(8), code], hours: [sql.Int, hours] }
-      ).catch((error) => {
-        if (error.number === 2627 || error.number === 2601) {
+      try {
+        return await inTransaction(async (query) => {
+          await query("DELETE FROM invitations WHERE owner_id = :ownerId AND used_by IS NULL", { ownerId: ownerId });
+          const r = await query(
+            "INSERT INTO invitations (owner_id, code, expires_at) " +
+            "VALUES (:ownerId, :code, UTC_TIMESTAMP() + INTERVAL :hours HOUR)",
+            { ownerId: ownerId, code: code, hours: hours }
+          );
+          const rows = await query(
+            "SELECT code, DATE_FORMAT(expires_at, " + ISO_UTC + ") AS expires_at FROM invitations WHERE id = :id",
+            { id: r.insertId }
+          );
+          return { code: rows[0].code, expiresAt: rows[0].expires_at };
+        });
+      } catch (error) {
+        if (isDuplicate(error)) {
           error.code = "DUPLICATE_CODE";
         }
         throw error;
-      });
-      return { code: r.recordset[0].code, expiresAt: r.recordset[0].expires_at };
+      }
     },
 
     async cancelInvitation(ownerId) {
-      const r = await exec(
-        "DELETE FROM dbo.invitations WHERE owner_id = @ownerId AND used_by IS NULL",
-        { ownerId: [sql.Int, ownerId] }
-      );
-      return r.rowsAffected[0];
+      const r = await exec("DELETE FROM invitations WHERE owner_id = :ownerId AND used_by IS NULL", {
+        ownerId: ownerId
+      });
+      return r.affectedRows;
     },
 
     /* Keadaan sebuah kode, untuk pesan galat yang jelas. null bila tidak ada. */
     async findInvitation(code, observerId) {
-      const r = await exec(
+      const rows = await exec(
         "SELECT i.owner_id, u.name AS owner_name, u.role AS owner_role, u.is_active AS owner_active, " +
         "  CASE WHEN i.used_by IS NULL THEN 0 ELSE 1 END AS used, " +
-        "  CASE WHEN i.expires_at > SYSUTCDATETIME() THEN 0 ELSE 1 END AS expired, " +
-        "  CASE WHEN EXISTS (SELECT 1 FROM dbo.observers o WHERE o.owner_id = i.owner_id AND o.observer_id = @observerId) " +
+        "  CASE WHEN i.expires_at > UTC_TIMESTAMP() THEN 0 ELSE 1 END AS expired, " +
+        "  CASE WHEN EXISTS (SELECT 1 FROM observers o WHERE o.owner_id = i.owner_id AND o.observer_id = :observerId) " +
         "       THEN 1 ELSE 0 END AS already " +
-        "FROM dbo.invitations i JOIN dbo.users u ON u.id = i.owner_id WHERE i.code = @code",
-        { code: [sql.Char(8), code], observerId: [sql.Int, observerId || 0] }
+        "FROM invitations i JOIN users u ON u.id = i.owner_id WHERE i.code = :code",
+        { code: code, observerId: observerId || 0 }
       );
-      const row = r.recordset[0];
+      const row = rows[0];
       if (!row) {
         return null;
       }
@@ -218,162 +248,144 @@ function createRepo(config) {
     /* Pakai kode: tandai terpakai dan buat hubungan pengamat, dalam satu transaksi.
        Mengembalikan id pemilik, atau null bila kode sudah tidak berlaku. */
     async redeemInvitation(code, observerId) {
-      const transaction = new sql.Transaction(await getPool());
-      await transaction.begin();
-      try {
-        const request = new sql.Request(transaction);
-        request.input("code", sql.Char(8), code);
-        request.input("observerId", sql.Int, observerId);
-        const r = await request.query(
-          "UPDATE dbo.invitations SET used_by = @observerId, used_at = SYSUTCDATETIME() " +
-          "OUTPUT INSERTED.owner_id " +
-          "WHERE code = @code AND used_by IS NULL AND expires_at > SYSUTCDATETIME() AND owner_id <> @observerId"
+      return inTransaction(async (query) => {
+        const params = { code: code, observerId: observerId };
+        /* FOR UPDATE mengunci baris kode, jadi dua orang tidak bisa memakai kode yang sama bersamaan */
+        const rows = await query(
+          "SELECT id, owner_id FROM invitations " +
+          "WHERE code = :code AND used_by IS NULL AND expires_at > UTC_TIMESTAMP() AND owner_id <> :observerId " +
+          "FOR UPDATE",
+          params
         );
-        const row = r.recordset[0];
+        const row = rows[0];
         if (!row) {
-          await transaction.rollback();
           return null;
         }
-        const link = new sql.Request(transaction);
-        link.input("observerId", sql.Int, observerId);
-        link.input("ownerId", sql.Int, row.owner_id);
-        await link.query(
-          "IF NOT EXISTS (SELECT 1 FROM dbo.observers WHERE observer_id = @observerId AND owner_id = @ownerId) " +
-          "INSERT INTO dbo.observers (observer_id, owner_id) VALUES (@observerId, @ownerId)"
-        );
-        await transaction.commit();
+        await query("UPDATE invitations SET used_by = :observerId, used_at = UTC_TIMESTAMP() WHERE id = :id", {
+          observerId: observerId, id: row.id
+        });
+        await query("INSERT IGNORE INTO observers (observer_id, owner_id) VALUES (:observerId, :ownerId)", {
+          observerId: observerId, ownerId: row.owner_id
+        });
         return row.owner_id;
-      } catch (error) {
-        await transaction.rollback().catch(() => {});
-        throw error;
-      }
+      });
     },
 
     /* Pemilik yang boleh diamati akun ini (hubungan ada dan pemilik aktif), atau null */
     async findObservedOwner(observerId, ownerId) {
-      const r = await exec(
-        "SELECT u.id, u.name FROM dbo.observers o JOIN dbo.users u ON u.id = o.owner_id " +
-        "WHERE o.observer_id = @observerId AND o.owner_id = @ownerId AND u.is_active = 1 AND u.role = 'member'",
-        { observerId: [sql.Int, observerId], ownerId: [sql.Int, ownerId] }
+      const rows = await exec(
+        "SELECT u.id, u.name FROM observers o JOIN users u ON u.id = o.owner_id " +
+        "WHERE o.observer_id = :observerId AND o.owner_id = :ownerId AND u.is_active = 1 AND u.role = 'member'",
+        { observerId: observerId, ownerId: ownerId }
       );
-      const row = r.recordset[0];
+      const row = rows[0];
       return row ? { id: row.id, name: row.name } : null;
     },
 
     /* Putus hubungan: dipakai pemilik (hentikan akses) maupun pengamat (berhenti mengamati) */
     async removeObserver(ownerId, observerId) {
-      const r = await exec(
-        "DELETE FROM dbo.observers WHERE owner_id = @ownerId AND observer_id = @observerId",
-        { ownerId: [sql.Int, ownerId], observerId: [sql.Int, observerId] }
-      );
-      return r.rowsAffected[0];
+      const r = await exec("DELETE FROM observers WHERE owner_id = :ownerId AND observer_id = :observerId", {
+        ownerId: ownerId, observerId: observerId
+      });
+      return r.affectedRows;
     },
 
     /* ---------- Admin: hanya angka ringkasan dan data akun, tanpa isi keuangan ---------- */
 
     async adminSummary() {
-      const r = await exec(
+      const rows = await exec(
         "SELECT " +
-        "  (SELECT COUNT(*) FROM dbo.users WHERE role = 'member') AS members, " +
-        "  (SELECT COUNT(*) FROM dbo.users WHERE role = 'member' AND is_active = 1) AS active, " +
-        "  (SELECT COUNT(*) FROM dbo.users WHERE role = 'member' AND created_at >= " +
-        "     DATEFROMPARTS(YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1)) AS new_this_month, " +
-        "  (SELECT COUNT(*) FROM dbo.observers) AS observers, " +
-        "  (SELECT COUNT(*) FROM dbo.transactions) AS transactions, " +
-        "  (SELECT COUNT(*) FROM dbo.default_categories) AS default_categories; " +
-        "SELECT CONVERT(char(7), tx_date, 23) AS month, COUNT(*) AS n FROM dbo.transactions " +
-        "WHERE tx_date >= DATEADD(MONTH, -5, DATEFROMPARTS(YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1)) " +
-        "GROUP BY CONVERT(char(7), tx_date, 23) ORDER BY month;"
+        "  (SELECT COUNT(*) FROM users WHERE role = 'member') AS members, " +
+        "  (SELECT COUNT(*) FROM users WHERE role = 'member' AND is_active = 1) AS active, " +
+        "  (SELECT COUNT(*) FROM users WHERE role = 'member' AND created_at >= DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-01')) AS new_this_month, " +
+        "  (SELECT COUNT(*) FROM observers) AS observers, " +
+        "  (SELECT COUNT(*) FROM transactions) AS transactions, " +
+        "  (SELECT COUNT(*) FROM default_categories) AS default_categories"
       );
-      const row = r.recordsets[0][0];
+      const months = await exec(
+        "SELECT DATE_FORMAT(tx_date, '%Y-%m') AS month, COUNT(*) AS n FROM transactions " +
+        "WHERE tx_date >= DATE_FORMAT(UTC_DATE() - INTERVAL 5 MONTH, '%Y-%m-01') " +
+        "GROUP BY DATE_FORMAT(tx_date, '%Y-%m') ORDER BY month"
+      );
+      const row = rows[0];
       return {
-        members: row.members,
-        active: row.active,
-        inactive: row.members - row.active,
-        newThisMonth: row.new_this_month,
-        observers: row.observers,
-        transactions: row.transactions,
-        defaultCategories: row.default_categories,
-        transactionsPerMonth: r.recordsets[1].map((m) => ({ month: m.month, count: m.n }))
+        members: Number(row.members),
+        active: Number(row.active),
+        inactive: Number(row.members) - Number(row.active),
+        newThisMonth: Number(row.new_this_month),
+        observers: Number(row.observers),
+        transactions: Number(row.transactions),
+        defaultCategories: Number(row.default_categories),
+        transactionsPerMonth: months.map((m) => ({ month: m.month, count: Number(m.n) }))
       };
     },
 
     async adminListUsers() {
-      const r = await exec(
-        "SELECT id, name, email, role, is_active, CONVERT(char(10), created_at, 23) AS created " +
-        "FROM dbo.users ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, name"
+      const rows = await exec(
+        "SELECT id, name, email, role, is_active, DATE_FORMAT(created_at, '%Y-%m-%d') AS created " +
+        "FROM users ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, name"
       );
-      return r.recordset.map((row) => Object.assign(mapUser(row), { created: row.created }));
+      return rows.map((row) => Object.assign(mapUser(row), { created: row.created }));
     },
 
     async adminFindUser(id) {
-      const r = await exec("SELECT id, name, email, role, is_active FROM dbo.users WHERE id = @id", {
-        id: [sql.Int, id]
-      });
-      return r.recordset[0] ? mapUser(r.recordset[0]) : null;
+      const rows = await exec("SELECT id, name, email, role, is_active FROM users WHERE id = :id", { id: id });
+      return rows[0] ? mapUser(rows[0]) : null;
     },
 
     /* Hanya akun member yang bisa diubah. Menonaktifkan akun juga mengakhiri semua sesinya. */
     async adminSetActive(id, active) {
-      const r = await exec(
-        "UPDATE dbo.users SET is_active = @active WHERE id = @id AND role = 'member'; " +
-        "IF @active = 0 DELETE FROM dbo.sessions WHERE user_id = @id;",
-        { id: [sql.Int, id], active: [sql.Bit, active ? 1 : 0] }
-      );
-      return r.rowsAffected[0];
+      return inTransaction(async (query) => {
+        const r = await query("UPDATE users SET is_active = :active WHERE id = :id AND role = 'member'", {
+          id: id, active: active ? 1 : 0
+        });
+        if (r.affectedRows && !active) {
+          await query("DELETE FROM sessions WHERE user_id = :id", { id: id });
+        }
+        return r.affectedRows;
+      });
     },
 
     /* Ganti kata sandi dan keluarkan akun itu dari semua perangkat */
     async adminSetPassword(id, passwordHash) {
-      const r = await exec(
-        "UPDATE dbo.users SET password_hash = @hash WHERE id = @id AND role = 'member'; " +
-        "DELETE FROM dbo.sessions WHERE user_id = @id;",
-        { id: [sql.Int, id], hash: [sql.NVarChar(255), passwordHash] }
-      );
-      return r.rowsAffected[0];
+      return inTransaction(async (query) => {
+        const r = await query("UPDATE users SET password_hash = :hash WHERE id = :id AND role = 'member'", {
+          id: id, hash: passwordHash
+        });
+        if (r.affectedRows) {
+          await query("DELETE FROM sessions WHERE user_id = :id", { id: id });
+        }
+        return r.affectedRows;
+      });
     },
 
     async listDefaultCategories() {
-      const r = await exec(
-        "SELECT id, name, type, color, is_locked FROM dbo.default_categories ORDER BY id"
-      );
-      return r.recordset.map((row) => ({
+      const rows = await exec("SELECT id, name, type, color, is_locked FROM default_categories ORDER BY id");
+      return rows.map((row) => ({
         id: row.id, name: row.name, type: row.type, color: row.color, locked: Boolean(row.is_locked)
       }));
     },
 
     async insertDefaultCategory(category) {
       const r = await exec(
-        "INSERT INTO dbo.default_categories (name, type, color) OUTPUT INSERTED.id VALUES (@name, @type, @color)",
-        {
-          name: [sql.NVarChar(40), category.name],
-          type: [sql.VarChar(7), category.type],
-          color: [sql.Char(7), category.color]
-        }
+        "INSERT INTO default_categories (name, type, color) VALUES (:name, :type, :color)",
+        { name: category.name, type: category.type, color: category.color }
       );
-      return r.recordset[0].id;
+      return r.insertId;
     },
 
     /* Kategori terkunci (dipakai aplikasi) tidak bisa diubah atau dihapus */
     async updateDefaultCategory(category) {
       const r = await exec(
-        "UPDATE dbo.default_categories SET name = @name, type = @type, color = @color " +
-        "WHERE id = @id AND is_locked = 0",
-        {
-          id: [sql.Int, category.id],
-          name: [sql.NVarChar(40), category.name],
-          type: [sql.VarChar(7), category.type],
-          color: [sql.Char(7), category.color]
-        }
+        "UPDATE default_categories SET name = :name, type = :type, color = :color WHERE id = :id AND is_locked = 0",
+        { id: category.id, name: category.name, type: category.type, color: category.color }
       );
-      return r.rowsAffected[0];
+      return r.affectedRows;
     },
 
     async deleteDefaultCategory(id) {
-      const r = await exec("DELETE FROM dbo.default_categories WHERE id = @id AND is_locked = 0", {
-        id: [sql.Int, id]
-      });
-      return r.rowsAffected[0];
+      const r = await exec("DELETE FROM default_categories WHERE id = :id AND is_locked = 0", { id: id });
+      return r.affectedRows;
     },
 
     forUser: forUser
@@ -381,85 +393,70 @@ function createRepo(config) {
 
   /* ---------- Data keuangan milik satu akun ---------- */
   function forUser(USER_ID) {
-    async function run(text, params) {
-      const request = (await getPool()).request();
-      request.input("userId", sql.Int, USER_ID);
-      Object.keys(params || {}).forEach((name) => {
-        request.input(name, params[name][0], params[name][1]);
-      });
-      return request.query(text);
-    }
+    /* :userId selalu diisi id akun yang login */
+    const run = (text, params) => exec(text, Object.assign({}, params, { userId: USER_ID }));
+    const inUserTransaction = (fn) =>
+      inTransaction((query) => fn((text, params) => query(text, Object.assign({}, params, { userId: USER_ID }))));
 
     const txParams = (tx) => ({
-      wallet: [sql.Int, tx.walletId],
-      category: [sql.Int, tx.categoryId],
-      amount: [sql.Decimal(18, 2), tx.amount],
-      type: [sql.VarChar(7), tx.type],
-      date: [sql.VarChar(10), tx.date],
-      note: [sql.NVarChar(120), tx.note]
+      wallet: tx.walletId,
+      category: tx.categoryId,
+      amount: tx.amount,
+      type: tx.type,
+      date: tx.date,
+      note: tx.note
     });
 
     return {
       async listWallets() {
-        const r = await run(
-          "SELECT id, name, opening_balance FROM dbo.wallets WHERE user_id = @userId ORDER BY id"
-        );
-        return r.recordset.map((row) => ({
-          id: row.id, name: row.name, openingBalance: Number(row.opening_balance)
-        }));
+        const rows = await run("SELECT id, name, opening_balance FROM wallets WHERE user_id = :userId ORDER BY id");
+        return rows.map((row) => ({ id: row.id, name: row.name, openingBalance: Number(row.opening_balance) }));
       },
 
       async insertWallet(wallet) {
         const r = await run(
-          "INSERT INTO dbo.wallets (user_id, name, opening_balance) OUTPUT INSERTED.id " +
-          "VALUES (@userId, @name, @opening)",
-          { name: [sql.NVarChar(30), wallet.name], opening: [sql.Decimal(18, 2), wallet.openingBalance] }
+          "INSERT INTO wallets (user_id, name, opening_balance) VALUES (:userId, :name, :opening)",
+          { name: wallet.name, opening: wallet.openingBalance }
         );
-        return r.recordset[0].id;
+        return r.insertId;
       },
 
       async updateWallet(wallet) {
         const r = await run(
-          "UPDATE dbo.wallets SET name = @name, opening_balance = @opening WHERE id = @id AND user_id = @userId",
-          {
-            id: [sql.Int, wallet.id],
-            name: [sql.NVarChar(30), wallet.name],
-            opening: [sql.Decimal(18, 2), wallet.openingBalance]
-          }
+          "UPDATE wallets SET name = :name, opening_balance = :opening WHERE id = :id AND user_id = :userId",
+          { id: wallet.id, name: wallet.name, opening: wallet.openingBalance }
         );
-        return r.rowsAffected[0];
+        return r.affectedRows;
       },
 
       async countTransactionsByWallet(walletId) {
-        const r = await run(
-          "SELECT COUNT(*) AS n FROM dbo.transactions WHERE wallet_id = @id AND user_id = @userId",
-          { id: [sql.Int, walletId] }
+        const rows = await run(
+          "SELECT COUNT(*) AS n FROM transactions WHERE wallet_id = :id AND user_id = :userId",
+          { id: walletId }
         );
-        return r.recordset[0].n;
+        return Number(rows[0].n);
       },
 
       async deleteWallet(id) {
-        const r = await run("DELETE FROM dbo.wallets WHERE id = @id AND user_id = @userId", {
-          id: [sql.Int, id]
-        });
-        return r.rowsAffected[0];
+        const r = await run("DELETE FROM wallets WHERE id = :id AND user_id = :userId", { id: id });
+        return r.affectedRows;
       },
 
       async listCategories() {
-        const r = await run(
-          "SELECT id, name, type, color, is_locked FROM dbo.categories WHERE user_id = @userId ORDER BY id"
+        const rows = await run(
+          "SELECT id, name, type, color, is_locked FROM categories WHERE user_id = :userId ORDER BY id"
         );
-        return r.recordset.map((row) => ({
+        return rows.map((row) => ({
           id: row.id, name: row.name, type: row.type, color: row.color, locked: Boolean(row.is_locked)
         }));
       },
 
       async listTransactions() {
-        const r = await run(
-          "SELECT id, CONVERT(char(10), tx_date, 23) AS date, type, category_id, wallet_id, amount, note, transfer_id " +
-          "FROM dbo.transactions WHERE user_id = @userId ORDER BY tx_date DESC, id DESC"
+        const rows = await run(
+          "SELECT id, DATE_FORMAT(tx_date, '%Y-%m-%d') AS date, type, category_id, wallet_id, amount, note, transfer_id " +
+          "FROM transactions WHERE user_id = :userId ORDER BY tx_date DESC, id DESC"
         );
-        return r.recordset.map((row) => ({
+        return rows.map((row) => ({
           id: row.id,
           date: row.date,
           type: row.type,
@@ -473,55 +470,55 @@ function createRepo(config) {
 
       async insertTransaction(tx) {
         const r = await run(
-          "INSERT INTO dbo.transactions (user_id, wallet_id, category_id, amount, type, tx_date, note) " +
-          "OUTPUT INSERTED.id " +
-          "VALUES (@userId, @wallet, @category, @amount, @type, CONVERT(date, @date, 23), @note)",
+          "INSERT INTO transactions (user_id, wallet_id, category_id, amount, type, tx_date, note) " +
+          "VALUES (:userId, :wallet, :category, :amount, :type, :date, :note)",
           txParams(tx)
         );
-        return r.recordset[0].id;
+        return r.insertId;
       },
 
       async updateTransaction(tx) {
         const params = txParams(tx);
-        params.id = [sql.Int, tx.id];
+        params.id = tx.id;
         const r = await run(
-          "UPDATE dbo.transactions SET wallet_id = @wallet, category_id = @category, amount = @amount, " +
-          "type = @type, tx_date = CONVERT(date, @date, 23), note = @note " +
-          "WHERE id = @id AND user_id = @userId AND transfer_id IS NULL",
+          "UPDATE transactions SET wallet_id = :wallet, category_id = :category, amount = :amount, " +
+          "type = :type, tx_date = :date, note = :note " +
+          "WHERE id = :id AND user_id = :userId AND transfer_id IS NULL",
           params
         );
-        return r.rowsAffected[0];
+        return r.affectedRows;
       },
 
       async deleteTransaction(id) {
-        const r = await run("DELETE FROM dbo.transactions WHERE id = @id AND user_id = @userId AND transfer_id IS NULL", {
-          id: [sql.Int, id]
-        });
-        return r.rowsAffected[0];
+        const r = await run(
+          "DELETE FROM transactions WHERE id = :id AND user_id = :userId AND transfer_id IS NULL",
+          { id: id }
+        );
+        return r.affectedRows;
       },
 
       async countTransactionsByCategory(categoryId) {
-        const r = await run(
-          "SELECT COUNT(*) AS n FROM dbo.transactions WHERE category_id = @id AND user_id = @userId",
-          { id: [sql.Int, categoryId] }
+        const rows = await run(
+          "SELECT COUNT(*) AS n FROM transactions WHERE category_id = :id AND user_id = :userId",
+          { id: categoryId }
         );
-        return r.recordset[0].n;
+        return Number(rows[0].n);
       },
 
       async countTransfersByWallet(walletId) {
-        const r = await run(
-          "SELECT COUNT(*) AS n FROM dbo.transfers WHERE (from_wallet_id = @id OR to_wallet_id = @id) AND user_id = @userId",
-          { id: [sql.Int, walletId] }
+        const rows = await run(
+          "SELECT COUNT(*) AS n FROM transfers WHERE (from_wallet_id = :id OR to_wallet_id = :id) AND user_id = :userId",
+          { id: walletId }
         );
-        return r.recordset[0].n;
+        return Number(rows[0].n);
       },
 
       async listTransfers() {
-        const r = await run(
-          "SELECT id, from_wallet_id, to_wallet_id, amount, fee, CONVERT(char(10), tx_date, 23) AS date, note " +
-          "FROM dbo.transfers WHERE user_id = @userId ORDER BY tx_date DESC, id DESC"
+        const rows = await run(
+          "SELECT id, from_wallet_id, to_wallet_id, amount, fee, DATE_FORMAT(tx_date, '%Y-%m-%d') AS date, note " +
+          "FROM transfers WHERE user_id = :userId ORDER BY tx_date DESC, id DESC"
         );
-        return r.recordset.map((row) => ({
+        return rows.map((row) => ({
           id: row.id,
           fromWalletId: row.from_wallet_id,
           toWalletId: row.to_wallet_id,
@@ -535,132 +532,73 @@ function createRepo(config) {
       /* Pindah dana + (bila ada) biaya admin sebagai transaksi pengeluaran,
          dalam satu transaksi database: berhasil semua atau batal semua. */
       async createTransfer(t, feeCategoryId) {
-        const transaction = new sql.Transaction(await getPool());
-        await transaction.begin();
-        try {
-          const query = (text, params) => {
-            const request = new sql.Request(transaction);
-            request.input("userId", sql.Int, USER_ID);
-            Object.keys(params).forEach((name) => request.input(name, params[name][0], params[name][1]));
-            return request.query(text);
-          };
-
+        return inUserTransaction(async (query) => {
           const r = await query(
-            "INSERT INTO dbo.transfers (user_id, from_wallet_id, to_wallet_id, amount, fee, tx_date, note) " +
-            "OUTPUT INSERTED.id " +
-            "VALUES (@userId, @from, @to, @amount, @fee, CONVERT(date, @date, 23), @note)",
-            {
-              from: [sql.Int, t.fromWalletId],
-              to: [sql.Int, t.toWalletId],
-              amount: [sql.Decimal(18, 2), t.amount],
-              fee: [sql.Decimal(18, 2), t.fee],
-              date: [sql.VarChar(10), t.date],
-              note: [sql.NVarChar(120), t.note]
-            }
+            "INSERT INTO transfers (user_id, from_wallet_id, to_wallet_id, amount, fee, tx_date, note) " +
+            "VALUES (:userId, :from, :to, :amount, :fee, :date, :note)",
+            { from: t.fromWalletId, to: t.toWalletId, amount: t.amount, fee: t.fee, date: t.date, note: t.note }
           );
-          const transferId = r.recordset[0].id;
+          const transferId = r.insertId;
 
           if (t.fee > 0) {
             await query(
-              "INSERT INTO dbo.transactions (user_id, wallet_id, category_id, amount, type, tx_date, note, transfer_id) " +
-              "VALUES (@userId, @from, @category, @fee, 'expense', CONVERT(date, @date, 23), @note, @transferId)",
+              "INSERT INTO transactions (user_id, wallet_id, category_id, amount, type, tx_date, note, transfer_id) " +
+              "VALUES (:userId, :from, :category, :fee, 'expense', :date, :note, :transferId)",
               {
-                from: [sql.Int, t.fromWalletId],
-                category: [sql.Int, feeCategoryId],
-                fee: [sql.Decimal(18, 2), t.fee],
-                date: [sql.VarChar(10), t.date],
-                note: [sql.NVarChar(120), ("Biaya admin: " + (t.note || "pindah dana")).slice(0, 120)],
-                transferId: [sql.Int, transferId]
+                from: t.fromWalletId,
+                category: feeCategoryId,
+                fee: t.fee,
+                date: t.date,
+                note: ("Biaya admin: " + (t.note || "pindah dana")).slice(0, 120),
+                transferId: transferId
               }
             );
           }
-          await transaction.commit();
           return transferId;
-        } catch (error) {
-          await transaction.rollback().catch(() => {});
-          throw error;
-        }
+        });
       },
 
       /* Hapus pindah dana beserta transaksi biaya adminnya. */
       async deleteTransfer(id) {
-        const transaction = new sql.Transaction(await getPool());
-        await transaction.begin();
-        try {
-          const query = (text) => {
-            const request = new sql.Request(transaction);
-            request.input("userId", sql.Int, USER_ID);
-            request.input("id", sql.Int, id);
-            return request.query(text);
-          };
-          await query("DELETE FROM dbo.transactions WHERE transfer_id = @id AND user_id = @userId");
-          const r = await query("DELETE FROM dbo.transfers WHERE id = @id AND user_id = @userId");
-          await transaction.commit();
-          return r.rowsAffected[0];
-        } catch (error) {
-          await transaction.rollback().catch(() => {});
-          throw error;
-        }
+        return inUserTransaction(async (query) => {
+          await query("DELETE FROM transactions WHERE transfer_id = :id AND user_id = :userId", { id: id });
+          const r = await query("DELETE FROM transfers WHERE id = :id AND user_id = :userId", { id: id });
+          return r.affectedRows;
+        });
       },
 
       async insertCategory(category) {
         const r = await run(
-          "INSERT INTO dbo.categories (user_id, name, type, color, is_locked) OUTPUT INSERTED.id " +
-          "VALUES (@userId, @name, @type, @color, @locked)",
-          {
-            name: [sql.NVarChar(40), category.name],
-            type: [sql.VarChar(7), category.type],
-            color: [sql.Char(7), category.color],
-            locked: [sql.Bit, category.locked ? 1 : 0]
-          }
+          "INSERT INTO categories (user_id, name, type, color, is_locked) VALUES (:userId, :name, :type, :color, :locked)",
+          { name: category.name, type: category.type, color: category.color, locked: category.locked ? 1 : 0 }
         );
-        return r.recordset[0].id;
+        return r.insertId;
       },
 
       async updateCategory(category) {
         const r = await run(
-          "UPDATE dbo.categories SET name = @name, type = @type WHERE id = @id AND user_id = @userId",
-          {
-            id: [sql.Int, category.id],
-            name: [sql.NVarChar(40), category.name],
-            type: [sql.VarChar(7), category.type]
-          }
+          "UPDATE categories SET name = :name, type = :type WHERE id = :id AND user_id = :userId",
+          { id: category.id, name: category.name, type: category.type }
         );
-        return r.rowsAffected[0];
+        return r.affectedRows;
       },
 
       /* Hapus kategori: transaksinya dipindah dulu ke kategori cadangan,
          semuanya dalam satu transaksi database (berhasil semua atau batal semua). */
       async deleteCategory(id, fallbackId) {
-        const transaction = new sql.Transaction(await getPool());
-        await transaction.begin();
-        try {
-          const query = (text, params) => {
-            const request = new sql.Request(transaction);
-            request.input("userId", sql.Int, USER_ID);
-            Object.keys(params).forEach((name) => request.input(name, sql.Int, params[name]));
-            return request.query(text);
-          };
-
+        return inUserTransaction(async (query) => {
           let moved = 0;
           if (fallbackId) {
             const r = await query(
-              "UPDATE dbo.transactions SET category_id = @fallback WHERE category_id = @id AND user_id = @userId",
+              "UPDATE transactions SET category_id = :fallback WHERE category_id = :id AND user_id = :userId",
               { id: id, fallback: fallbackId }
             );
-            moved = r.rowsAffected[0];
+            moved = r.affectedRows;
           }
-          await query("DELETE FROM dbo.budgets WHERE category_id = @id AND user_id = @userId", { id: id });
-          const removed = await query(
-            "DELETE FROM dbo.categories WHERE id = @id AND user_id = @userId",
-            { id: id }
-          );
-          await transaction.commit();
-          return { removed: removed.rowsAffected[0], moved: moved };
-        } catch (error) {
-          await transaction.rollback().catch(() => {});
-          throw error;
-        }
+          await query("DELETE FROM budgets WHERE category_id = :id AND user_id = :userId", { id: id });
+          const removed = await query("DELETE FROM categories WHERE id = :id AND user_id = :userId", { id: id });
+          return { removed: removed.affectedRows, moved: moved };
+        });
       }
     };
   }

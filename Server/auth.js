@@ -68,12 +68,17 @@ function parseCookies(header) {
   return result;
 }
 
+/* Di hosting (HTTPS) isi COOKIE_SECURE=true di environment, agar cookie hanya dikirim lewat HTTPS */
+function cookieFlags() {
+  return "; HttpOnly; SameSite=Lax; Path=/" + (process.env.COOKIE_SECURE === "true" ? "; Secure" : "");
+}
+
 function sessionCookie(token) {
-  return SESSION_COOKIE + "=" + token + "; HttpOnly; SameSite=Lax; Path=/; Max-Age=" + SESSION_DAYS * 86400;
+  return SESSION_COOKIE + "=" + token + cookieFlags() + "; Max-Age=" + SESSION_DAYS * 86400;
 }
 
 function clearedSessionCookie() {
-  return SESSION_COOKIE + "=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0";
+  return SESSION_COOKIE + "=" + cookieFlags() + "; Max-Age=0";
 }
 
 /* Kode undangan Pengamat: 8 karakter acak tanpa huruf/angka yang mirip (0/O, 1/I/L). */

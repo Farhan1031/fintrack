@@ -1,6 +1,6 @@
 /* FinTrack - Data layer.
    Dua mode, dipilih otomatis saat halaman dibuka:
-   - "api"   : data dari SQL Server lewat server Node.js (npm start)
+   - "api"   : data dari database MySQL lewat server Node.js (npm start)
    - "local" : data demo di localStorage (dipakai di Vercel atau tanpa server)
    Semua data dimuat ke memori saat awal, jadi pembacaan tetap sinkron;
    hanya penulisan (simpan/hapus) yang mengembalikan Promise.

@@ -15,11 +15,11 @@ Tugas Pemrograman Web 2 (Milestone 1 sampai 3).
 
 Versi hosting berjalan di GitHub Pages tanpa server, jadi memakai mode demo: data contoh
 disimpan di browser (localStorage) dan tombol Masuk langsung membuka dashboard. Login sungguhan,
-aktor Pengamat, dan aktor Admin membutuhkan server Node.js + SQL Server (lihat "Mode SQL Server").
+aktor Pengamat, dan aktor Admin membutuhkan server Node.js + MySQL (lihat "Mode database").
 
 ## Fitur
 
-- Registrasi dan login sungguhan (mode SQL Server): kata sandi di-hash dengan scrypt, sesi lewat cookie HttpOnly, setiap akun hanya melihat datanya sendiri
+- Registrasi dan login sungguhan (mode database): kata sandi di-hash dengan scrypt, sesi lewat cookie HttpOnly, setiap akun hanya melihat datanya sendiri
 - Ganti kata sandi sendiri lewat tautan di bawah nama akun di sidebar (perangkat lain otomatis dikeluarkan)
 - Akun baru otomatis mendapat kategori bawaan dan satu dompet "Dompet tunai"
 - Pengamat: Pengguna membuat kode undangan (sekali pakai, 24 jam) agar orang lain bisa melihat keuangannya
@@ -40,7 +40,7 @@ aktor Pengamat, dan aktor Admin membutuhkan server Node.js + SQL Server (lihat "
 
 ## Teknologi
 
-HTML5, CSS3, JavaScript (tanpa framework), Chart.js, Node.js, SQL Server.
+HTML5, CSS3, JavaScript (tanpa framework), Chart.js, Node.js, MySQL / MariaDB (driver mysql2).
 
 ## Struktur folder
 
@@ -48,7 +48,7 @@ HTML5, CSS3, JavaScript (tanpa framework), Chart.js, Node.js, SQL Server.
 ├── docs/perancangan.md      Milestone 1: menu, ER-D, wireframe, design system
 ├── Databases/
 │   ├── fintrack.sql         Membuat database, semua tabel, akun demo (Pengguna dan Admin), dan data contoh
-│   ├── login.sql            Akun SQL untuk aplikasi
+│   ├── login.sql            Akun database untuk aplikasi (khusus lokal)
 │   ├── data-dummy.sql       (Opsional) Menambah 43 transaksi, 2 dompet, dan 3 kategori ke akun demo
 │   └── bersihkan-akun-uji.sql  Menghapus akun sisa pengujian bila npm test berhenti di tengah jalan
 ├── Server/                  Backend: app.js (API), repo.js (query SQL), auth.js (kata sandi & sesi), env.js
@@ -67,29 +67,32 @@ HTML5, CSS3, JavaScript (tanpa framework), Chart.js, Node.js, SQL Server.
 Buka `index.html` di browser, atau gunakan versi yang sudah di-deploy. Data contoh disimpan
 di localStorage. Footer halaman menampilkan "Sumber data: demo lokal".
 
-### B. Mode SQL Server
+### B. Mode database (MySQL / MariaDB)
 
-Prasyarat: Node.js 18 atau lebih baru, SQL Server Express, dan SSMS.
+Prasyarat: Node.js 18 atau lebih baru dan MariaDB (atau MySQL 8). Di Windows, MariaDB bisa dipasang
+dengan `winget install MariaDB.Server`; perintah `mariadb` ada di folder `C:\Program Files\MariaDB <versi>\bin`.
 
-1. Di SSMS, jalankan `Databases/fintrack.sql`, lalu `Databases/login.sql` (ganti passwordnya dulu).
-   Menjalankan ulang `fintrack.sql` menghapus semua data dan mengembalikannya ke data contoh.
-   Bila ingin data contoh yang lebih banyak, jalankan juga `Databases/data-dummy.sql`.
-2. Aktifkan mode autentikasi campuran: klik kanan server di SSMS, Properties, Security,
-   pilih "SQL Server and Windows Authentication mode", lalu restart server.
-3. Aktifkan TCP/IP: buka SQL Server Configuration Manager, SQL Server Network Configuration,
-   Protocols for SQLEXPRESS, aktifkan TCP/IP. Pada Properties tab IP Addresses, bagian IPAll,
-   kosongkan "TCP Dynamic Ports" dan isi "TCP Port" dengan 1433. Restart service
-   "SQL Server (SQLEXPRESS)" di SQL Server Services.
-4. Salin `.env.example` menjadi `.env`, lalu isi `DB_PASSWORD` sesuai `login.sql`.
-5. Jalankan di terminal pada folder proyek:
+1. Buat database lalu isi tabel dan data contohnya:
+
+   ```
+   mariadb -u root -e "CREATE DATABASE fintrack CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+   mariadb -u root fintrack < Databases/fintrack.sql
+   mariadb -u root < Databases/login.sql
+   ```
+
+   Ganti dulu password di `login.sql`. Menjalankan ulang `fintrack.sql` menghapus semua data dan
+   mengembalikannya ke data contoh. Bila ingin data contoh yang lebih banyak, jalankan juga
+   `mariadb -u root fintrack < Databases/data-dummy.sql`.
+2. Salin `.env.example` menjadi `.env`, lalu isi `DB_PASSWORD` sesuai `login.sql`.
+3. Jalankan di terminal pada folder proyek:
 
    ```
    npm install
    npm start
    ```
 
-6. Buka http://localhost:3000, lalu masuk dengan akun demo atau buat akun baru lewat "Daftar sekarang".
-   Footer menampilkan "Sumber data: SQL Server" bila koneksi berhasil.
+4. Buka http://localhost:3000, lalu masuk dengan akun demo atau buat akun baru lewat "Daftar sekarang".
+   Footer menampilkan "Sumber data: database MySQL" bila koneksi berhasil.
 
    Akun demo (khusus pengujian):
    - Pengguna: `farhan@mail.com`, kata sandi `fintrack123`
@@ -99,7 +102,7 @@ Pesan penyebab bila database bermasalah ada di terminal tempat `npm start` dijal
 
 ### C. Menjalankan pengujian
 
-Saat server mode SQL Server sedang berjalan, buka terminal kedua di folder proyek lalu jalankan:
+Saat server mode database sedang berjalan, buka terminal kedua di folder proyek lalu jalankan:
 
 ```
 npm test
@@ -108,14 +111,42 @@ npm test
 Ada 95 pengecekan untuk login dan registrasi, aktor Pengamat, aktor Admin, dan ganti kata sandi.
 Pengujian membuat akun sementara berakhiran `@example.test` lalu menghapusnya lagi di akhir,
 jadi data demo tidak berubah. Bila pengujian berhenti di tengah jalan, jalankan
-`Databases/bersihkan-akun-uji.sql` di SSMS.
+`mariadb -u root fintrack < Databases/bersihkan-akun-uji.sql`.
+
+### D. Hosting di alwaysdata (gratis)
+
+1. Di panel alwaysdata, menu **Databases > MySQL**: buat database (misalnya `namaakun_fintrack`) dan
+   user databasenya.
+2. Buka phpMyAdmin dari panel, pilih database tadi, tab **Import**, lalu impor `Databases/fintrack.sql`.
+3. Menu **Remote access > SSH**: aktifkan login SSH, lalu buka SSH dan ambil kode dari GitHub:
+
+   ```
+   git clone https://github.com/Farhan1031/fintrack.git
+   cd fintrack && npm install --omit=dev
+   ```
+
+4. Menu **Web > Sites**: ubah situs bawaan menjadi tipe **Node.js**, isi *Command* `node server.js`
+   dan *Working directory* `fintrack`. Pada *Environment*, isi:
+
+   ```
+   DB_HOST=mysql-namaakun.alwaysdata.net
+   DB_NAME=namaakun_fintrack
+   DB_USER=namaakun_fintrack
+   DB_PASSWORD=(password user database)
+   COOKIE_SECURE=true
+   ```
+
+   alwaysdata sendiri mengisi `IP` dan `PORT`, dan server memakainya secara otomatis.
+5. Menu **Web > SSL**: pastikan *Force HTTPS* aktif.
+6. Untuk memperbarui versi hosting setelah ada perubahan di GitHub: `cd fintrack && git pull`,
+   lalu restart situs dari panel.
 
 ## Catatan
 
 - Halaman aplikasi dan semua API data hanya bisa dibuka setelah login. Sesi berlaku 7 hari dan
   berakhir saat menekan Keluar. Setelah 5 kali salah kata sandi, login untuk email itu ditunda 15 menit.
-- Server hanya menerima koneksi dari komputer sendiri (127.0.0.1). Cookie sesi dikirim lewat HTTP biasa,
-  jadi jangan dibuka ke jaringan lain tanpa HTTPS.
+- Di komputer sendiri, server hanya menerima koneksi dari 127.0.0.1. Di hosting, alamatnya diambil dari
+  variabel `IP`/`HOST`, dan `COOKIE_SECURE=true` membuat cookie sesi hanya dikirim lewat HTTPS.
 - Mode demo tanpa server (file atau hosting statis) tidak punya login sungguhan; halaman Masuk langsung
   membuka dashboard dengan data localStorage, dan registrasi tidak tersedia.
 - File `.env` berisi password dan tidak boleh di-upload ke GitHub (sudah ada di `.gitignore`).

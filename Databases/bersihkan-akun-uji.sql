@@ -1,20 +1,21 @@
 /* FinTrack - hapus akun sementara buatan pengujian (npm test).
    Biasanya tests/run.js sudah menghapusnya otomatis. Pakai skrip ini hanya bila
-   pengujian berhenti di tengah jalan. Akun demo dan admin tidak tersentuh. */
-USE fintrack;
-SET NOCOUNT ON;
-SET XACT_ABORT ON;
-BEGIN TRANSACTION;
-DECLARE @ids TABLE (id INT);
-INSERT INTO @ids SELECT id FROM dbo.users WHERE email LIKE N'%.uji@example.test' AND role = 'member';
-DELETE FROM dbo.sessions WHERE user_id IN (SELECT id FROM @ids);
-DELETE FROM dbo.observers WHERE observer_id IN (SELECT id FROM @ids) OR owner_id IN (SELECT id FROM @ids);
-DELETE FROM dbo.invitations WHERE owner_id IN (SELECT id FROM @ids) OR used_by IN (SELECT id FROM @ids);
-DELETE FROM dbo.budgets WHERE user_id IN (SELECT id FROM @ids);
-DELETE FROM dbo.transactions WHERE user_id IN (SELECT id FROM @ids);
-DELETE FROM dbo.transfers WHERE user_id IN (SELECT id FROM @ids);
-DELETE FROM dbo.categories WHERE user_id IN (SELECT id FROM @ids);
-DELETE FROM dbo.wallets WHERE user_id IN (SELECT id FROM @ids);
-DELETE FROM dbo.users WHERE id IN (SELECT id FROM @ids);
-COMMIT TRANSACTION;
-SELECT COUNT(*) AS akun_dihapus FROM @ids;
+   pengujian berhenti di tengah jalan:  mariadb -u root fintrack < Databases/bersihkan-akun-uji.sql
+   Akun demo dan admin tidak tersentuh. */
+START TRANSACTION;
+CREATE TEMPORARY TABLE uji_ids AS
+    SELECT id FROM users WHERE email LIKE '%.uji@example.test' AND role = 'member';
+DELETE FROM sessions     WHERE user_id IN (SELECT id FROM uji_ids);
+DELETE FROM observers    WHERE observer_id IN (SELECT id FROM uji_ids);
+DELETE FROM observers    WHERE owner_id IN (SELECT id FROM uji_ids);
+DELETE FROM invitations  WHERE owner_id IN (SELECT id FROM uji_ids);
+DELETE FROM invitations  WHERE used_by IN (SELECT id FROM uji_ids);
+DELETE FROM budgets      WHERE user_id IN (SELECT id FROM uji_ids);
+DELETE FROM transactions WHERE user_id IN (SELECT id FROM uji_ids);
+DELETE FROM transfers    WHERE user_id IN (SELECT id FROM uji_ids);
+DELETE FROM categories   WHERE user_id IN (SELECT id FROM uji_ids);
+DELETE FROM wallets      WHERE user_id IN (SELECT id FROM uji_ids);
+DELETE FROM users        WHERE id IN (SELECT id FROM uji_ids);
+SELECT COUNT(*) AS akun_dihapus FROM uji_ids;
+DROP TEMPORARY TABLE uji_ids;
+COMMIT;

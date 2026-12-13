@@ -11,7 +11,7 @@
  * data demo tetap seperti semula.
  */
 const path = require("node:path");
-const sql = require("mssql");
+const mysql = require("mysql2/promise");
 const { BASE } = require("./helper");
 
 require("../Server/env").load(path.join(__dirname, "..", ".env"));
@@ -23,37 +23,42 @@ const SUITES = [
   ["Ganti kata sandi", require("./password.test")]
 ];
 
-const CLEANUP = `
-SET XACT_ABORT ON;
-BEGIN TRANSACTION;
-DECLARE @ids TABLE (id INT);
-INSERT INTO @ids SELECT id FROM dbo.users WHERE email LIKE N'%.uji@example.test' AND role = 'member';
-DELETE FROM dbo.sessions WHERE user_id IN (SELECT id FROM @ids);
-DELETE FROM dbo.observers WHERE observer_id IN (SELECT id FROM @ids) OR owner_id IN (SELECT id FROM @ids);
-DELETE FROM dbo.invitations WHERE owner_id IN (SELECT id FROM @ids) OR used_by IN (SELECT id FROM @ids);
-DELETE FROM dbo.budgets WHERE user_id IN (SELECT id FROM @ids);
-DELETE FROM dbo.transactions WHERE user_id IN (SELECT id FROM @ids);
-DELETE FROM dbo.transfers WHERE user_id IN (SELECT id FROM @ids);
-DELETE FROM dbo.categories WHERE user_id IN (SELECT id FROM @ids);
-DELETE FROM dbo.wallets WHERE user_id IN (SELECT id FROM @ids);
-DELETE FROM dbo.users WHERE id IN (SELECT id FROM @ids);
-COMMIT TRANSACTION;
-SELECT COUNT(*) AS removed FROM @ids;`;
+/* Hapus akun uji beserta seluruh datanya (sama dengan Databases/bersihkan-akun-uji.sql) */
+const UJI = "SELECT id FROM users WHERE email LIKE '%.uji@example.test' AND role = 'member'";
+const CLEANUP = [
+  "DELETE FROM sessions WHERE user_id IN (" + UJI + ")",
+  "DELETE FROM observers WHERE observer_id IN (" + UJI + ") OR owner_id IN (" + UJI + ")",
+  "DELETE FROM invitations WHERE owner_id IN (" + UJI + ") OR used_by IN (" + UJI + ")",
+  "DELETE FROM budgets WHERE user_id IN (" + UJI + ")",
+  "DELETE FROM transactions WHERE user_id IN (" + UJI + ")",
+  "DELETE FROM transfers WHERE user_id IN (" + UJI + ")",
+  "DELETE FROM categories WHERE user_id IN (" + UJI + ")",
+  "DELETE FROM wallets WHERE user_id IN (" + UJI + ")"
+];
 
 async function cleanup() {
-  const pool = await new sql.ConnectionPool({
-    server: process.env.DB_SERVER || "localhost",
-    port: Number(process.env.DB_PORT || 1433),
+  const connection = await mysql.createConnection({
+    host: process.env.DB_HOST || "localhost",
+    port: Number(process.env.DB_PORT || 3306),
     database: process.env.DB_NAME || "fintrack",
     user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    options: { encrypt: true, trustServerCertificate: true }
-  }).connect();
+    password: process.env.DB_PASSWORD
+  });
   try {
-    const result = await pool.request().query(CLEANUP);
-    return result.recordset[0].removed;
+    await connection.beginTransaction();
+    for (const text of CLEANUP) {
+      await connection.query(text);
+    }
+    const [result] = await connection.query(
+      "DELETE FROM users WHERE email LIKE '%.uji@example.test' AND role = 'member'"
+    );
+    await connection.commit();
+    return result.affectedRows;
+  } catch (error) {
+    await connection.rollback().catch(() => {});
+    throw error;
   } finally {
-    await pool.close();
+    await connection.end();
   }
 }
 

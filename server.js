@@ -4,21 +4,19 @@
    Jalankan dengan: npm start  (lalu buka http://localhost:3000) */
 const http = require("node:http");
 const path = require("node:path");
-const { load } = require("./server/env");
+const { load } = require("./Server/env");
 
 load(path.join(__dirname, ".env"));
 
-const { createApp } = require("./server/app");
-const { createRepo } = require("./server/repo");
+const { createApp } = require("./Server/app");
+const { createRepo } = require("./Server/repo");
 
 const config = {
-  server: process.env.DB_SERVER || "localhost",
-  port: Number(process.env.DB_PORT || 1433),
+  host: process.env.DB_HOST || "localhost",
+  port: Number(process.env.DB_PORT || 3306),
   database: process.env.DB_NAME || "fintrack",
   user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  options: { encrypt: true, trustServerCertificate: true },
-  pool: { max: 5, idleTimeoutMillis: 30000 }
+  password: process.env.DB_PASSWORD
 };
 
 if (!config.user || !config.password) {
@@ -29,8 +27,10 @@ if (!config.user || !config.password) {
 const repo = createRepo(config);
 const port = Number(process.env.PORT || 3000);
 
-/* Hanya menerima koneksi dari komputer ini (127.0.0.1). Cookie sesi dikirim lewat HTTP biasa,
-   jadi jangan dibuka ke jaringan lain tanpa HTTPS. */
+/* Secara bawaan hanya menerima koneksi dari komputer ini (127.0.0.1).
+   Di hosting, alamatnya diberikan penyedia lewat variabel IP (alwaysdata) atau HOST.
+   Bila dibuka ke jaringan lain, pakai HTTPS dan isi COOKIE_SECURE=true. */
+const listenHost = process.env.IP || process.env.HOST || "127.0.0.1";
 const server = http.createServer(createApp(repo));
 
 server.on("error", (error) => {
@@ -41,15 +41,15 @@ server.on("error", (error) => {
   throw error;
 });
 
-server.listen(port, "127.0.0.1", () => {
-  console.log("FinTrack berjalan di http://localhost:" + port);
+server.listen(port, listenHost, () => {
+  console.log("FinTrack berjalan di http://localhost:" + port + " (alamat " + listenHost + ")");
 });
 
 repo.ping().then(
-  () => console.log("Terhubung ke SQL Server (" + config.server + ":" + config.port + ", database " + config.database + ")."),
+  () => console.log("Terhubung ke MySQL (" + config.host + ":" + config.port + ", database " + config.database + ")."),
   (error) => {
-    console.error("Gagal terhubung ke SQL Server: " + error.message);
-    console.error("Periksa: service SQL Server berjalan, TCP/IP aktif di port " + config.port +
-      ", mode autentikasi 'SQL Server and Windows', serta DB_USER/DB_PASSWORD di file .env.");
+    console.error("Gagal terhubung ke MySQL: " + error.message);
+    console.error("Periksa: service MariaDB/MySQL berjalan di port " + config.port +
+      ", database " + config.database + " sudah dibuat, serta DB_USER/DB_PASSWORD di file .env.");
   }
 );
