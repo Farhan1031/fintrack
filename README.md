@@ -9,13 +9,14 @@ Tugas Pemrograman Web 2 (Milestone 1 sampai 3).
 
 | | |
 |---|---|
-| Hosting (mode demo) | https://farhan1031.github.io/fintrack/ |
+| Hosting | https://farhanbaihaqi.alwaysdata.net |
+| Hosting mode demo (tanpa database) | https://farhan1031.github.io/fintrack/ |
 | Desain Figma | https://www.figma.com/design/vpI9EnLNd8XiYrxAmQEizo |
 | Kode sumber (GitHub) | https://github.com/Farhan1031/fintrack |
 
-Versi hosting berjalan di GitHub Pages tanpa server, jadi memakai mode demo: data contoh
-disimpan di browser (localStorage) dan tombol Masuk langsung membuka dashboard. Login sungguhan,
-aktor Pengamat, dan aktor Admin membutuhkan server Node.js + MySQL (lihat "Mode database").
+Versi hosting di alwaysdata adalah aplikasi lengkap: server Node.js dan database MySQL, dengan login
+sungguhan serta aktor Pengguna, Pengamat, dan Admin. Versi GitHub Pages hanya tampilan (mode demo):
+data contoh disimpan di browser (localStorage) dan tombol Masuk langsung membuka dashboard.
 
 ## Fitur
 
