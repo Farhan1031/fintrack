@@ -5,7 +5,7 @@
 
 const BASE = process.env.FT_TEST_URL || "http://localhost:3000";
 
-/* Akun demo dari Databases/fintrack.sql dan Databases/migrasi-admin.sql */
+/* Akun demo dari Databases/fintrack.sql */
 const DEMO = { email: "farhan@mail.com", password: "fintrack123" };
 const ADMIN = { email: "admin@mail.com", password: "admin12345" };
 

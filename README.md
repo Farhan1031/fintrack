@@ -46,14 +46,12 @@ HTML5, CSS3, JavaScript (tanpa framework), Chart.js, Node.js, SQL Server.
 
 ```
 ├── docs/perancangan.md      Milestone 1: menu, ER-D, wireframe, design system
-├── database/
-│   ├── fintrack.sql         Membuat database, tabel, dan data contoh
-│   ├── migrasi-akun.sql     Menambah tabel akun/sesi ke database lama tanpa menghapus data
-│   ├── migrasi-pengamat.sql Menambah tabel kode undangan dan pengamat (jalankan setelah migrasi-akun)
-│   ├── migrasi-admin.sql    Menambah akun Admin demo (jalankan setelah migrasi-pengamat)
-│   ├── bersihkan-akun-uji.sql  Menghapus akun sisa pengujian bila npm test berhenti di tengah jalan
-│   └── login.sql            Akun SQL untuk aplikasi
-├── server/                  Backend: app.js (API), repo.js (query SQL), auth.js (kata sandi & sesi), env.js
+├── Databases/
+│   ├── fintrack.sql         Membuat database, semua tabel, akun demo (Pengguna dan Admin), dan data contoh
+│   ├── login.sql            Akun SQL untuk aplikasi
+│   ├── data-dummy.sql       (Opsional) Menambah 43 transaksi, 2 dompet, dan 3 kategori ke akun demo
+│   └── bersihkan-akun-uji.sql  Menghapus akun sisa pengujian bila npm test berhenti di tengah jalan
+├── Server/                  Backend: app.js (API), repo.js (query SQL), auth.js (kata sandi & sesi), env.js
 ├── server.js                Titik masuk server
 ├── tests/                   Pengujian API (npm test): login, pengamat, admin, ganti kata sandi
 ├── assets/ (css, js, img)
@@ -73,11 +71,9 @@ di localStorage. Footer halaman menampilkan "Sumber data: demo lokal".
 
 Prasyarat: Node.js 18 atau lebih baru, SQL Server Express, dan SSMS.
 
-1. Di SSMS, jalankan `database/fintrack.sql`, lalu `database/login.sql` (ganti passwordnya dulu).
-   Menjalankan ulang `fintrack.sql` mengembalikan semua data ke data contoh.
-   Bila database dibuat dengan versi lama (sebelum ada login), cukup jalankan
-   `database/migrasi-akun.sql`, `database/migrasi-pengamat.sql`, lalu `database/migrasi-admin.sql`;
-   data yang sudah ada tidak dihapus.
+1. Di SSMS, jalankan `Databases/fintrack.sql`, lalu `Databases/login.sql` (ganti passwordnya dulu).
+   Menjalankan ulang `fintrack.sql` menghapus semua data dan mengembalikannya ke data contoh.
+   Bila ingin data contoh yang lebih banyak, jalankan juga `Databases/data-dummy.sql`.
 2. Aktifkan mode autentikasi campuran: klik kanan server di SSMS, Properties, Security,
    pilih "SQL Server and Windows Authentication mode", lalu restart server.
 3. Aktifkan TCP/IP: buka SQL Server Configuration Manager, SQL Server Network Configuration,
@@ -112,7 +108,7 @@ npm test
 Ada 95 pengecekan untuk login dan registrasi, aktor Pengamat, aktor Admin, dan ganti kata sandi.
 Pengujian membuat akun sementara berakhiran `@example.test` lalu menghapusnya lagi di akhir,
 jadi data demo tidak berubah. Bila pengujian berhenti di tengah jalan, jalankan
-`database/bersihkan-akun-uji.sql` di SSMS.
+`Databases/bersihkan-akun-uji.sql` di SSMS.
 
 ## Catatan
 

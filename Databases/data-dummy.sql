@@ -5,7 +5,7 @@
    - 3 kategori baru (Kesehatan, Pendidikan, Hadiah & Donasi)
    - 43 transaksi (13 Oktober - 26 November 2026)
    - 6 pindah dana, 4 di antaranya dengan biaya admin
-   Cara pakai: jalankan database/fintrack.sql dulu (sekali), lalu buka file ini
+   Cara pakai: jalankan Databases/fintrack.sql dulu (sekali), lalu buka file ini
    di SSMS (New Query) dan klik Execute (F5).
    Aman dijalankan ulang: bila datanya sudah ada, skrip berhenti tanpa mengubah apa pun.
    Seluruh isi dibungkus satu transaksi: bila ada error, semua dibatalkan.
