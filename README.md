@@ -5,6 +5,18 @@ Tugas Pemrograman Web 2 (Milestone 1 sampai 3).
 
 **Penulis:** Farhan Baihaqi (231011401684)
 
+## Link
+
+| | |
+|---|---|
+| Hosting (mode demo) | https://farhan1031.github.io/fintrack/ |
+| Desain Figma | https://www.figma.com/design/vpI9EnLNd8XiYrxAmQEizo |
+| Kode sumber (GitHub) | https://github.com/Farhan1031/fintrack |
+
+Versi hosting berjalan di GitHub Pages tanpa server, jadi memakai mode demo: data contoh
+disimpan di browser (localStorage) dan tombol Masuk langsung membuka dashboard. Login sungguhan,
+aktor Pengamat, dan aktor Admin membutuhkan server Node.js + SQL Server (lihat "Mode SQL Server").
+
 ## Fitur
 
 - Registrasi dan login sungguhan (mode SQL Server): kata sandi di-hash dengan scrypt, sesi lewat cookie HttpOnly, setiap akun hanya melihat datanya sendiri

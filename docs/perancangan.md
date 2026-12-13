@@ -410,6 +410,8 @@ Wireframe *low-fidelity* (hitam-putih, ukuran desktop 1280 × 820) untuk setiap 
 
 ## 7. Design System
 
+**Link Figma:** https://www.figma.com/design/vpI9EnLNd8XiYrxAmQEizo (halaman "Design System" berisi warna, tipografi, efek kaca, dan komponen; halaman "HiFi - Halaman FinTrack" berisi semua halaman aplikasi, dikelompokkan per aktor)
+
 > Nilai di bawah dipakai langsung sebagai variabel CSS di `assets/css/style.css`, sehingga tampilan semua halaman konsisten.
 
 ### 7.1 Color Palette
